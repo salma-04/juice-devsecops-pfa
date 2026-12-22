@@ -8,11 +8,11 @@ permissions:
 
 env:
   # À épingler par empreinte avec scripts/pin_images.sh
-  GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1
-  TRIVY_IMAGE: aquasec/trivy:0.77.0
-  SYFT_IMAGE: anchore/syft:v1.58.0
-  HADOLINT_IMAGE: hadolint/hadolint:v2.17.0
-  ZAP_IMAGE: ghcr.io/zaproxy/zaproxy:stable
+  GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+  TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  SYFT_IMAGE: anchore/syft:v1.58.0@sha256:1be4f32a53fdf0e20751603b88a26853044648089a017cc5cad7f5778a9fda03
+  HADOLINT_IMAGE: hadolint/hadolint:v2.17.0@sha256:fcfb13bca1f605f3eb57d6afe57feb3451d1d4cbdfee1d3bdeeb3e7275b0f569
+  ZAP_IMAGE: ghcr.io/zaproxy/zaproxy:stable@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
 
 jobs:
   test:
