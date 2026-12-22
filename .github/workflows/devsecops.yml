@@ -1,0 +1,148 @@
+name: DevSecOps
+on:
+  push: {branches: [main, "demo/**"]}
+  pull_request: {branches: [main]}
+
+permissions:
+  contents: read
+
+env:
+  # À épingler par empreinte avec scripts/pin_images.sh
+  GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1
+  TRIVY_IMAGE: aquasec/trivy:0.77.0
+  SYFT_IMAGE: anchore/syft:v1.58.0
+  HADOLINT_IMAGE: hadolint/hadolint:v2.17.0
+  ZAP_IMAGE: ghcr.io/zaproxy/zaproxy:stable
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: {node-version: "24"}
+      - run: npm install
+        env: {CYPRESS_INSTALL_BINARY: "0"}
+      - run: npm run lint
+      - run: npm run test:server
+
+  secrets:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {fetch-depth: 0, persist-credentials: false}
+      - run: |
+          mkdir -p reports
+          docker run --rm -v "$PWD:/repo" "$GITLEAKS_IMAGE" git /repo \
+            --redact --exit-code 0 --report-format json --report-path /repo/reports/gitleaks.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with: {name: reports-secrets, path: reports/}
+
+  static:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.13"}
+      - run: pip install semgrep==1.190.0
+      - run: python -m venv /tmp/checkov && /tmp/checkov/bin/pip install checkov==3.4.15
+      - name: SAST, SCA, IaC
+        run: |
+          mkdir -p reports
+          semgrep scan --metrics=off --config p/javascript --config p/typescript --config p/nodejs \
+            --config security/semgrep.yml --exclude test --exclude frontend/dist --exclude data/static/codefixes --json --output reports/semgrep.json .
+          /tmp/checkov/bin/checkov -d . --framework dockerfile ansible github_actions \
+            --skip-download --soft-fail -o json > reports/checkov.json
+          docker run --rm -v "$PWD:/src" "$TRIVY_IMAGE" fs --scanners vuln --ignore-unfixed \
+            --format json --output /src/reports/trivy-fs.json /src
+          docker run --rm -i "$HADOLINT_IMAGE" hadolint --no-fail -f json - < Dockerfile > reports/hadolint.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with: {name: reports-static, path: reports/}
+
+  image:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - run: docker build --pull -t juice-devsecops:ci .
+      - name: Scan de l'image et SBOM
+        run: |
+          mkdir -p reports
+          docker save juice-devsecops:ci -o image.tar
+          docker run --rm -v "$PWD:/w" "$TRIVY_IMAGE" image --input /w/image.tar --scanners vuln \
+            --ignore-unfixed --format json --output /w/reports/trivy-image.json
+          docker run --rm -v "$PWD:/w" "$SYFT_IMAGE" docker-archive:/w/image.tar \
+            -o cyclonedx-json=/w/reports/sbom.cdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: image, path: image.tar, retention-days: 1}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: reports-image, path: reports/}
+
+  dast:
+    needs: image
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {name: image}
+      - name: Déployer en préproduction
+        run: |
+          docker load -i image.tar
+          APP_IMAGE=juice-devsecops:ci docker compose -p staging -f deploy/compose.yml up -d --wait
+      - name: DAST (OWASP ZAP, scan actif de l'API)
+        run: |
+          mkdir -p zap reports
+          cp security/openapi.json zap/
+          chmod 777 zap
+          docker run --rm --network staging_default -v "$PWD/zap:/zap/wrk" "$ZAP_IMAGE" \
+            zap-api-scan.py -t openapi.json -f openapi -J zap.json -I || true
+          cp zap/zap.json reports/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: reports-dast, path: reports/}
+
+  gate:
+    needs: [test, secrets, static, image, dast]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {pattern: reports-*, path: reports, merge-multiple: true}
+      - run: python3 scripts/gate.py reports
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with: {name: all-reports, path: reports/, retention-days: 90}
+
+  publish:
+    needs: [test, gate]
+    if: ${{ !cancelled() && needs.test.result == 'success' && needs.gate.result == 'success' && github.ref == 'refs/heads/main' && github.event_name == 'push' }}
+    runs-on: ubuntu-24.04
+    environment: production
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {name: image}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {name: reports-image}
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with: {registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}"}
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Publier, signer, attester le SBOM
+        run: |
+          docker load -i image.tar
+          name="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker tag juice-devsecops:ci "$name:$GITHUB_SHA"
+          docker push "$name:$GITHUB_SHA"
+          ref=$(docker inspect --format '{{index .RepoDigests 0}}' "$name:$GITHUB_SHA")
+          cosign sign --yes "$ref"
+          cosign attest --yes --type cyclonedx --predicate sbom.cdx.json "$ref"
+          echo "Image signée : \`$ref\`" >> "$GITHUB_STEP_SUMMARY"

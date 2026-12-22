@@ -1,0 +1,11 @@
+services:
+  app:
+    image: ${APP_IMAGE:-juice-devsecops:local}
+    # Application volontairement vulnérable : écoute uniquement sur la machine locale.
+    ports: ["127.0.0.1:${APP_PORT:-3000}:3000"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "/nodejs/bin/node", "-e", "fetch('http://127.0.0.1:3000/rest/admin/application-version').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 10s
+      retries: 30

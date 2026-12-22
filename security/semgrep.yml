@@ -1,0 +1,13 @@
+rules:
+  - id: sql-construite-par-template
+    languages: [typescript]
+    severity: ERROR
+    message: Requête SQL construite avec une variable (injection SQL). Utiliser des paramètres.
+    pattern-either:
+      - pattern: $DB.query(`...${$X}...`, ...)
+      - pattern: $DB.query($A + $B, ...)
+  - id: eval-entree-utilisateur
+    languages: [typescript]
+    severity: ERROR
+    message: eval sur une donnée de la requête (exécution de code).
+    pattern: eval(<... $REQ.query ...>)

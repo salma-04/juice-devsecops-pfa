@@ -1,0 +1,6 @@
+{
+  "mode": "block",
+  "block_on": ["CRITICAL", "HIGH"],
+  "always_block_tools": ["gitleaks"],
+  "required_reports": ["gitleaks", "semgrep", "trivy-fs", "trivy-image", "checkov", "hadolint", "zap"]
+}

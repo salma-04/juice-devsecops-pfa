@@ -1,0 +1,29 @@
+# Déploiement par code : vérifie la signature de l'image puis lance la pile.
+# Usage : ansible-playbook deploy/ansible/deploy.yml -e image=ghcr.io/USER/REPO@sha256:... -e repo=USER/REPO
+- name: Déployer l'application
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Vérifier les entrées
+      ansible.builtin.assert:
+        that:
+          - "'@sha256:' in image"
+          - repo is defined
+
+    - name: Vérifier la signature Cosign
+      ansible.builtin.command:
+        argv:
+          - cosign
+          - verify
+          - --certificate-identity=https://github.com/{{ repo }}/.github/workflows/devsecops.yml@refs/heads/main
+          - --certificate-oidc-issuer=https://token.actions.githubusercontent.com
+          - "{{ image }}"
+      changed_when: false
+
+    - name: Démarrer la pile
+      ansible.builtin.command:
+        argv: [docker, compose, -f, "{{ playbook_dir }}/../compose.yml", up, -d, --wait]
+      environment:
+        APP_IMAGE: "{{ image }}"
+      changed_when: true
