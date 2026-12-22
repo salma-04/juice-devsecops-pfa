@@ -45,9 +45,7 @@
  "semgrep|javascript.jsonwebtoken.security.jwt-hardcode.hardcoded-jwt-secret|lib/insecurity.ts": 1,
  "semgrep|javascript.lang.security.audit.code-string-concat.code-string-concat|routes/userProfile.ts": 1,
  "semgrep|javascript.sequelize.security.audit.sequelize-injection-express.express-sequelize-injection|routes/login.ts": 1,
- "semgrep|javascript.sequelize.security.audit.sequelize-injection-express.express-sequelize-injection|routes/search.ts": 1,
  "semgrep|security.sql-construite-par-template|routes/login.ts": 1,
- "semgrep|security.sql-construite-par-template|routes/search.ts": 1,
  "trivy-fs|CVE-2015-9235|jsonwebtoken 0.1.0": 1,
  "trivy-fs|CVE-2015-9235|jsonwebtoken 0.4.0": 1,
  "trivy-fs|CVE-2016-1000223|jws 0.2.6": 1,
@@ -296,6 +294,5 @@
  "zap|100000|A Server Error response code was returned by the server": 1,
  "zap|100001|Unexpected Content-Type was returned": 1,
  "zap|10049|Storable and Cacheable Content": 1,
- "zap|10098|Cross-Domain Misconfiguration": 1,
- "zap|40018|SQL Injection": 1
+ "zap|10098|Cross-Domain Misconfiguration": 1
 }
